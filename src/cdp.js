@@ -1,14 +1,11 @@
 'use strict';
 
-// cdp.js — Minimal Chrome DevTools Protocol (CDP) client.
-// Connects to Chrome's /json/version and /json/list endpoints, picks a page
-// tab, and exposes Runtime.evaluate with automatic timeout handling.
-// Node built-ins only (http + native WebSocket).
-
+// Minimal Chrome DevTools Protocol client for a locally running Chrome page.
 const http = require('http');
+const WebSocket = require('ws');
 
 class CDPClient {
-  constructor({ cdpUrl = 'http://127.0.0.1:9222', tabUrlPredicate = () => true } = {}) {
+  constructor({ cdpUrl = 'http://127.0.0.1:9222', tabUrlPredicate = (url) => url.includes('web.snapchat.com') } = {}) {
     this.cdpUrl = cdpUrl.replace(/\/$/, '');
     this.tabUrlPredicate = tabUrlPredicate;
     this.wsUrl = null;
@@ -19,21 +16,18 @@ class CDPClient {
   }
 
   async connect({ timeoutMs = 20000 } = {}) {
-    const version = await this._httpGet('/json/version', timeoutMs);
-    if (!version || !version.webSocketDebuggerUrl) {
-      const tabs = await this._httpGet('/json/list', timeoutMs);
-      if (!Array.isArray(tabs) || tabs.length === 0) {
-        throw new Error('CDP: no tabs available');
-      }
-      const match = tabs.find((t) => t.type === 'page' && this.tabUrlPredicate(t.url));
-      if (!match) {
-        throw new Error('CDP: no matching page tab found');
-      }
-      this.wsUrl = match.webSocketDebuggerUrl;
-    } else {
-      this.wsUrl = version.webSocketDebuggerUrl;
+    if (this.connected) return this;
+
+    const tabs = await this._httpGet('/json/list', timeoutMs);
+    if (!Array.isArray(tabs)) throw new Error('CDP: /json/list returned an invalid response');
+
+    const pages = tabs.filter((tab) => tab && tab.type === 'page' && tab.webSocketDebuggerUrl);
+    const match = pages.find((tab) => this.tabUrlPredicate(tab.url || '', tab));
+    if (!match) {
+      throw new Error('CDP: no matching page tab found. Open Snapchat Web and check the debugging port.');
     }
 
+    this.wsUrl = match.webSocketDebuggerUrl;
     await this._openWebSocket(timeoutMs);
     return this;
   }
@@ -43,107 +37,138 @@ class CDPClient {
       const url = new URL(path, this.cdpUrl);
       const req = http.get(url, { timeout: timeoutMs }, (res) => {
         let data = '';
+        res.setEncoding('utf8');
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
-          try { resolve(JSON.parse(data)); } catch (e) { reject(new Error(`CDP HTTP ${path}: invalid JSON`)); }
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            reject(new Error(`CDP HTTP ${path}: status ${res.statusCode}`));
+            return;
+          }
+          try { resolve(JSON.parse(data)); }
+          catch { reject(new Error(`CDP HTTP ${path}: invalid JSON`)); }
         });
       });
-      req.on('timeout', () => { req.destroy(new Error(`CDP HTTP ${path}: timeout`)); });
-      req.on('error', (e) => reject(e));
+      req.on('timeout', () => req.destroy(new Error(`CDP HTTP ${path}: timeout`)));
+      req.on('error', reject);
     });
   }
 
   _openWebSocket(timeoutMs) {
     return new Promise((resolve, reject) => {
-      let WebSocket;
-      try { WebSocket = require('ws'); } catch { WebSocket = globalThis.WebSocket; }
-
-      if (!WebSocket) {
-        return reject(new Error('CDP: no WebSocket implementation available. Install `ws` or use Node >=18.'));
-      }
-
       const ws = new WebSocket(this.wsUrl);
       let settled = false;
-
-      const onOpen = () => {
+      const timer = setTimeout(() => {
+        if (settled) return;
         settled = true;
+        ws.terminate();
+        reject(new Error(`CDP: connection timeout after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      ws.once('open', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         this._ws = ws;
         this._connected = true;
         resolve();
-      };
-      const onError = (e) => {
-        if (!settled) { settled = true; reject(new Error(`CDP websocket error: ${e.message}`)); }
-      };
-      const onClose = () => {
-        this._connected = false;
-        this._ws = null;
-      };
-      const onMessage = (raw) => {
-        let msg;
-        try { msg = JSON.parse(raw); } catch { return; }
-        if (msg.id !== undefined) {
-          const cb = this._pending.get(msg.id);
-          if (cb) {
-            this._pending.delete(msg.id);
-            if (msg.error) cb(new Error(msg.error.message || 'CDP error'));
-            else cb(null, msg.result);
-          }
-        }
-      };
+      });
 
-      ws.on('open', onOpen);
-      ws.on('error', onError);
-      ws.on('close', onClose);
-      ws.on('message', onMessage);
-
-      const timer = setTimeout(() => {
+      ws.on('error', (error) => {
         if (!settled) {
           settled = true;
-          try { ws.close(); } catch { /* ignore */ }
-          reject(new Error(`CDP: connection timeout after ${timeoutMs}ms`));
+          clearTimeout(timer);
+          reject(new Error(`CDP websocket error: ${error.message}`));
         }
-      }, timeoutMs);
-      timer.unref ? timer.unref() : null;
+      });
+
+      ws.on('close', () => {
+        this._connected = false;
+        this._ws = null;
+        for (const [id, pending] of this._pending) {
+          clearTimeout(pending.timer);
+          pending.reject(new Error('CDP websocket closed before the command completed'));
+          this._pending.delete(id);
+        }
+      });
+
+      ws.on('message', (raw) => {
+        let msg;
+        try { msg = JSON.parse(raw.toString()); } catch { return; }
+        if (msg.id === undefined) return;
+
+        const pending = this._pending.get(msg.id);
+        if (!pending) return;
+        this._pending.delete(msg.id);
+        clearTimeout(pending.timer);
+
+        if (msg.error) {
+          pending.reject(new Error(msg.error.message || 'CDP command failed'));
+          return;
+        }
+
+        const result = msg.result || {};
+        if (result.exceptionDetails) {
+          const detail = result.exceptionDetails;
+          pending.reject(new Error(detail.exception && detail.exception.description || detail.text || 'Page evaluation failed'));
+          return;
+        }
+
+        const remote = result.result || {};
+        if (Object.prototype.hasOwnProperty.call(remote, 'value')) pending.resolve(remote.value);
+        else if (remote.unserializableValue !== undefined) pending.resolve(remote.unserializableValue);
+        else pending.resolve(undefined);
+      });
     });
   }
 
   close() {
-    if (this._ws) {
-      try { this._ws.close(); } catch { /* ignore */ }
-    }
-    this._connected = false;
+    const ws = this._ws;
     this._ws = null;
-    this._pending.clear();
+    this._connected = false;
+    if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
+
+    for (const [id, pending] of this._pending) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error('CDP client closed'));
+      this._pending.delete(id);
+    }
   }
 
   get connected() {
-    return this._connected && this._ws && this._ws.readyState === 1;
+    return this._connected && this._ws && this._ws.readyState === WebSocket.OPEN;
   }
 
   evaluate(expression, { timeoutMs = 15000, awaitPromise = true } = {}) {
-    if (!this.connected) {
-      return Promise.reject(new Error('CDP: not connected'));
+    if (!this.connected) return Promise.reject(new Error('CDP: not connected'));
+    if (typeof expression !== 'string' || !expression.trim()) {
+      return Promise.reject(new TypeError('CDP evaluate() expects a non-empty JavaScript expression'));
     }
+
     const id = this._nextId++;
-    const params = {
-      expression,
-      returnByValue: true,
-      userGesture: true,
-      awaitPromise,
-    };
-    if (timeoutMs > 0) {
-      params.timeout = timeoutMs;
-    }
+    const params = { expression, returnByValue: true, awaitPromise, userGesture: true };
+    if (timeoutMs > 0) params.timeout = timeoutMs;
 
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const timer = timeoutMs > 0 ? setTimeout(() => {
         this._pending.delete(id);
         reject(new Error(`CDP Runtime.evaluate timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      timer.unref ? timer.unref() : null;
+      }, timeoutMs) : null;
 
       this._pending.set(id, { resolve, reject, timer });
-      this._ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params }));
+      try {
+        this._ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params }), (error) => {
+          if (!error) return;
+          const pending = this._pending.get(id);
+          if (!pending) return;
+          this._pending.delete(id);
+          if (pending.timer) clearTimeout(pending.timer);
+          reject(error);
+        });
+      } catch (error) {
+        this._pending.delete(id);
+        if (timer) clearTimeout(timer);
+        reject(error);
+      }
     });
   }
 
@@ -151,10 +176,11 @@ class CDPClient {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       try {
-        const res = await this.evaluate(`(async () => { return ${conditionExpr}; })()`, { timeoutMs: 5000 });
-        if (res === true || (res && res.value === true)) return true;
-      } catch { /* retry */ }
-      await new Promise((r) => setTimeout(r, intervalMs));
+        if (await this.evaluate(`(async () => Boolean(${conditionExpr}))()`, { timeoutMs: Math.min(5000, timeoutMs) })) {
+          return true;
+        }
+      } catch { /* retry until timeout */ }
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
     return false;
   }
