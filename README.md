@@ -91,7 +91,7 @@ During the reverse-engineering behind this library, the send path was traced end
 
 - **No per-message HTTP request exists to replay.** Sends batch into a periodic `POST https://web.snapchat.com/graphene/web` sync envelope (~20s cadence, opaque nested protobuf, auth via the `x-snapchat-web-client-auth` header). There is no `Authorization` / `Cookie` header on the requests.
 - **The send path is native/WASM-backed.** `store.messaging.sendTextMessage` → protobuf encode → `getConversationManager().sendMessageWithContent(...)`. The gRPC `CreateContentMessage` endpoint that older unofficial clients model **does not occur in the live bundle**.
-- **DMs add another layer** (EEL encryption), and web sessions expire roughly every 45–60 minutes, so even a replayed envelope would need the full framing + auth lifecycle, not just a captured request.
+- **DMs add another layer** (EEL encryption), so even a replayed envelope would need the full framing and authentication lifecycle, not just a captured request.
 
 Bottom line: the fastest reliable way to send is the in-page call this library uses. A raw-HTTP replay would be a large RE job with account-flag risk for ~1–2s of gain.
 
@@ -257,7 +257,6 @@ const ident = await resolveIdentity(client, {
 | `conversation not loaded in store` | Open the conversation once in the Snapchat Web UI so it loads into the store, then retry. |
 | `sendTextMessage is unavailable` | The page hasn't finished loading, or Snapchat redeployed and the store module moved. Reload the tab and retry. |
 | Send hangs forever | You passed a numeric message ID as a string instead of `BigInt` — see the BigInt note above. |
-| Everything stops working after ~1 hour | The web session expired (roughly 45–60 min). Sign in again / refresh the session and reconnect. |
 | Reads return stale messages | The tab's live channel can go stale. Reload the tab — the store re-syncs on load. |
 | `req(68047)` throws | Snapchat redeployed with different webpack module IDs. The module number is a deploy artifact — find the new store module by inspecting the bundle. |
 
@@ -287,7 +286,6 @@ snapthread-sdk/
 ## ⚠️ Limitations
 
 - **Needs a live, signed-in Chrome tab.** No headless password login — Snapchat's login challenge blocks it. Sign in yourself in the debugged Chrome.
-- **Sessions expire** after roughly 45–60 minutes; reconnect / re-sign-in when that happens.
 - **Webpack module IDs (e.g. `68047`) are deploy artifacts** and can change when Snapchat ships a new web build. If the store read breaks after an update, the module ID is the first thing to re-check.
 - **Snapchat may restrict accounts** for automation. Use on your own account, at your own risk.
 
