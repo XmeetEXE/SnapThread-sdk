@@ -1,69 +1,52 @@
 #!/usr/bin/env node
 'use strict';
 
-/**
- * examples/basic-usage.js
- *
- * Demonstrates using Snapchat-API as a library:
- *   - Connect to Chrome CDP
- *   - Resolve identity (self + X M E E T)
- *   - Read messages from store
- *   - Send plain + quoted replies
- */
-
-const { CDPClient } = require('../src/cdp');
-const { StoreReader } = require('../src/store');
-const { Sender } = require('../src/sender');
-const { resolveIdentity } = require('../src/identity');
+const { CDPClient, StoreReader, Sender, resolveIdentity } = require('../src');
 
 (async () => {
-  const CONV_ID = process.env.SNAP_CONV || 'your-conversation-uuid';
-  const CDP_URL = process.env.SNAP_CDP || 'http://127.0.0.1:9222';
+  const conversationId = process.env.SNAP_CONV;
+  const cdpUrl = process.env.SNAP_CDP || 'http://127.0.0.1:9222';
 
-  console.log('[Example] Connecting to CDP...');
-  const client = new CDPClient({ cdpUrl: CDP_URL });
-  await client.connect({ timeoutMs: 20000 });
-  console.log('[Example] Connected.');
-
-  console.log('[Example] Resolving identity...');
-  const ident = await resolveIdentity(client, {
-    cdp: CDP_URL,
-    convId: CONV_ID,
-    xmeetUsername: process.env.SNAP_XMEET_USERNAME || 'xmeeteditzz',
-  });
-  console.log('[Example] Identity:', {
-    self: ident.selfId,
-    xmeet: ident.xmeetId,
-    friends: ident.friends.length,
-  });
-
-  const reader = new StoreReader(client);
-  const sender = new Sender(client);
-
-  console.log('[Example] Reading messages...');
-  const state = await reader.readMessages(CONV_ID);
-  console.log('[Example] Messages:', state.items.length, 'via:', state.via);
-
-  const last5 = state.items.slice(-5);
-  for (const m of last5) {
-    console.log(`   ${m.sender} | ${m.kind} | ${m.text.slice(0, 60)}`);
+  if (!conversationId) {
+    throw new Error('Set SNAP_CONV to a conversation ID before running this example.');
   }
 
-  // Example: send a plain reply (uncomment to actually send)
-  /*
-  const res = await sender.sendText(CONV_ID, 'Hello from Snapchat-API! 🙂', null);
-  console.log('[Example] Send result:', res);
-  */
+  const client = new CDPClient({ cdpUrl });
+  try {
+    console.log('[SnapThread] Connecting to an open Snapchat Web tab...');
+    await client.connect();
+    console.log('[SnapThread] Connected.');
 
-  // Example: send a quoted reply (uncomment to actually send)
-  /*
-  const res2 = await sender.sendText(CONV_ID, 'Replying to your snap! 💔', '1064');
-  console.log('[Example] Quote send result:', res2);
-  */
+    const identity = await resolveIdentity(client, {
+      xmeetUsername: process.env.SNAP_XMEET_USERNAME || 'xmeeteditzz',
+    });
+    console.log('[SnapThread] Identity:', {
+      selfId: identity.selfId || '(not available)',
+      matchedFriend: identity.xmeetRecord ? identity.xmeetRecord.username : '(not found)',
+      friendCount: identity.friends.length,
+    });
 
-  client.close();
-  console.log('[Example] Done.');
-})().catch((err) => {
-  console.error('[Example] Error:', err.message);
-  process.exit(1);
+    const reader = new StoreReader(client);
+    const state = await reader.readMessages(conversationId);
+    if (!state.listFound) throw new Error(state.error || 'Could not read this conversation.');
+
+    console.log(`[SnapThread] Read ${state.items.length} messages.`);
+    for (const message of state.items.slice(-5)) {
+      console.log(`  ${message.senderName || message.senderId || 'Unknown'} | ${message.kind} | ${message.text.slice(0, 60)}`);
+    }
+
+    // Sending is deliberately opt-in. Set SNAP_SEND_TEXT to send one message.
+    if (process.env.SNAP_SEND_TEXT) {
+      const sender = new Sender(client);
+      const result = await sender.sendText(conversationId, process.env.SNAP_SEND_TEXT);
+      console.log('[SnapThread] Send result:', result);
+    } else {
+      console.log('[SnapThread] Read-only example. Set SNAP_SEND_TEXT to explicitly send one message.');
+    }
+  } finally {
+    client.close();
+  }
+})().catch((error) => {
+  console.error('[SnapThread] Error:', error.message);
+  process.exitCode = 1;
 });
