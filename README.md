@@ -1,4 +1,23 @@
-# SnapThread SDK
+<!-- SnapThread README hero -->
+<div align="center">
+
+<img src="assets/snapthread-banner.svg" alt="SnapThread SDK" width="100%" />
+
+<br />
+
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B-111827?style=for-the-badge&logo=nodedotjs&logoColor=7CDA8A)](https://nodejs.org/)
+[![License](https://img.shields.io/badge/License-MIT-111827?style=for-the-badge)](LICENSE)
+[![Browser](https://img.shields.io/badge/Browser-Chrome%20%2F%20Chromium-111827?style=for-the-badge&logo=googlechrome&logoColor=F4B400)](https://www.google.com/chrome/)
+[![Status](https://img.shields.io/badge/Status-Experimental-111827?style=for-the-badge)](#-limitations)
+
+**A browser-driven Snapchat Web toolkit for Node.js.**
+
+[Overview](#what-this-is--what-it-is-not) · [Architecture](#how-it-works) · [Install](#-installation) · [Quick start](#-quick-start) · [API](#-api-reference) · [Troubleshooting](#-troubleshooting)
+
+</div>
+
+---
+
 
 Clean, standalone **Snapchat Web automation API** over **Chrome DevTools Protocol (CDP)**.
 
