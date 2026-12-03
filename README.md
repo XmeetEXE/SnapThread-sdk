@@ -1,60 +1,75 @@
+<!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
 <div align="center">
 
-# SnapThread SDK
-
-**A browser-side Snapchat Web research toolkit for Node.js.**
-
-Built around Chrome DevTools Protocol, page-state inspection, and a small modular API.
+<img src="assets/snapthread-banner.svg" alt="SnapThread SDK" width="100%" />
 
 <br />
 
-![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
-![Platform](https://img.shields.io/badge/Platform-Chrome%20%7C%20Chromium-orange?style=flat-square)
-![Status](https://img.shields.io/badge/Project-Experimental-purple?style=flat-square)
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B-111827?style=for-the-badge&logo=nodedotjs&logoColor=7CDA8A)](https://nodejs.org/)
+[![License](https://img.shields.io/badge/License-MIT-111827?style=for-the-badge)](LICENSE)
+[![Runtime](https://img.shields.io/badge/Runtime-Chrome%20%2F%20Chromium-111827?style=for-the-badge&logo=googlechrome&logoColor=F4B400)](https://www.google.com/chrome/)
+[![Status](https://img.shields.io/badge/Status-Experimental-111827?style=for-the-badge)](#limitations)
 
-[Overview](#overview) · [Installation](#installation) · [Quick start](#quick-start) · [API](#api) · [Limitations](#limitations)
+**A small Node.js toolkit for inspecting Snapchat Web through a locally controlled browser session.**
+
+[Getting started](#-getting-started) · [How it works](#-how-it-works) · [API](#-api-at-a-glance) · [Contributing](#-development)
 
 </div>
 
 ---
 
-## Overview
+> [!IMPORTANT]
+> **Unofficial community project.** SnapThread is not affiliated with, endorsed by, or supported by Snap Inc. It does not use an official Snapchat API. Browser internals can change at any time. Use only your own account and data you are authorized to access. Automated access may violate Snapchat's Terms. No spam, bulk messaging, or access to anyone else's private data.
 
-SnapThread is an **unofficial Node.js SDK** for experimenting with Snapchat Web from a locally controlled Chrome session.
+## ✦ What is SnapThread?
 
-Instead of making direct Snapchat HTTP requests, it connects to a Chrome page through the **Chrome DevTools Protocol (CDP)** and interacts with data already available to that page.
+SnapThread connects Node.js to a **local Chrome/Chromium tab** using the Chrome DevTools Protocol (CDP). It experiments with data already loaded by Snapchat Web instead of implementing a separate undocumented HTTP client.
 
-### What it does
+| Module | What it handles |
+|:--|:--|
+| `CDPClient` | Finds the Snapchat Web tab and communicates with its page runtime |
+| `StoreReader` | Reads conversation data exposed in the page's in-memory state |
+| `Sender` | Invokes the page's messaging flow for an explicitly requested text |
+| `resolveIdentity` | Attempts to identify the signed-in account and available friend records |
 
-| Module | Purpose |
-| --- | --- |
-| `CDPClient` | Connects to a matching Chrome page and evaluates page-side JavaScript. |
-| `StoreReader` | Reads conversation data exposed in the page's in-memory state. |
-| `Sender` | Calls the page's own messaging flow to send an explicitly requested text message. |
-| `resolveIdentity` | Attempts to resolve the signed-in account and available friend records. |
+### Project principles
 
-### Design principles
+- **Local-first:** connects to a browser running on your machine.
+- **Modular:** browser connection, state reading, and messaging are separate modules.
+- **Read-only by default:** the included example will not send unless you opt in.
+- **Experimental:** no promise of compatibility with future Snapchat Web releases.
 
-- **Browser-driven:** Works through a local Chrome debugging session.
-- **Modular:** CDP, store reading, sending, and identity logic are separated.
-- **Inspectable:** Uses the page's runtime rather than a separate undocumented HTTP client.
-- **Explicit:** The included example is read-only unless you deliberately opt in to sending.
+## ◈ How it works
 
-> [!WARNING]
-> SnapThread is an independent, experimental project. It is **not affiliated with, endorsed by, or supported by Snap Inc.** It does not use an official Snapchat API. Use it only with your own account and data you are authorized to access. Automated access may violate Snapchat's Terms and may result in account restrictions. Do not use it for spam, unsolicited messaging, or accessing another person's account or private data.
+```text
+┌──────────────────────┐
+│  Node.js application │
+└──────────┬───────────┘
+           │
+           ▼
+┌──────────────────────┐
+│   SnapThread SDK     │
+│  CDP · Store · API   │
+└──────────┬───────────┘
+           │ WebSocket / CDP
+           ▼
+┌──────────────────────┐
+│ Local Chrome session │
+│   Snapchat Web tab   │
+└──────────────────────┘
+```
 
----
+SnapThread evaluates page-side JavaScript in the selected tab. The exact state shape and internal modules are controlled by Snapchat, not by this project.
 
-## Installation
+## ◉ Getting started
 
 ### Requirements
 
-- Node.js **18 or newer**
+- Node.js **18+**
 - Google Chrome or Chromium
-- A local browser session signed in to [Snapchat Web](https://web.snapchat.com)
+- A browser session signed in to [Snapchat Web](https://web.snapchat.com)
 
-### Get the project
+### 01 · Install
 
 ```bash
 git clone https://github.com/XmeetEXE/SnapThread-sdk.git
@@ -62,63 +77,75 @@ cd SnapThread-sdk
 npm install
 ```
 
-SnapThread uses the `ws` package for its CDP WebSocket connection.
+### 02 · Start a dedicated browser profile
 
----
+Use a separate profile for development. Keep the debugging port local and never expose it to your network.
 
-## Quick start
-
-### 1. Launch a separate Chrome profile
-
-Use a dedicated profile for development. Keep the debugging port local and do not expose it to your network.
-
-**Windows PowerShell**
+<details>
+<summary><b>Windows · PowerShell</b></summary>
 
 ```powershell
 & "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$env:USERPROFILE\snapthread-chrome"
 ```
 
-If Chrome is installed elsewhere, update the executable path.
+If Chrome is installed elsewhere, change the executable path.
 
-### 2. Open Snapchat Web
+</details>
 
-In the Chrome window launched above:
+<details>
+<summary><b>macOS · Terminal</b></summary>
+
+```bash
+open -na "Google Chrome" --args --remote-debugging-port=9222 --user-data-dir="$HOME/snapthread-chrome"
+```
+
+</details>
+
+<details>
+<summary><b>Linux · Terminal</b></summary>
+
+```bash
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/snapthread-chrome"
+```
+
+</details>
+
+### 03 · Open Snapchat Web
 
 1. Visit [web.snapchat.com](https://web.snapchat.com).
 2. Sign in to your own account.
-3. Open the conversation you are authorized to inspect.
+3. Open a conversation you are authorized to inspect.
 
-### 3. Run the read-only example
+### 04 · Run the read-only example
 
+**PowerShell**
 ```powershell
 $env:SNAP_CONV = "your-conversation-id"
 npm run example
 ```
 
-The example connects to the open page, attempts identity resolution, and prints a small selection of messages if the conversation data is available in the page store.
+The example attempts identity resolution and prints a small selection of messages if the conversation data is present in the page store.
 
-### 4. Optional: explicitly send one message
+<details>
+<summary><b>Optional · explicitly enable a single text send</b></summary>
 
-Sending is **off by default**. To opt in, set the exact message you intend to send:
+Sending is disabled by default. Set the exact text you intend to send:
 
 ```powershell
 $env:SNAP_SEND_TEXT = "Hello from SnapThread"
 npm run example
 ```
 
-Review the conversation in Chrome to confirm the result. Do not use this for bulk or unsolicited messaging.
+Check the conversation in the browser to verify the result. Do not use this for bulk or unsolicited messages.
 
----
+</details>
 
-## Usage as a library
-
-The package exports its main modules from the root entry point:
+## ⌘ Use it in your project
 
 ```js
 const {
   CDPClient,
   StoreReader,
-  Sender,
   resolveIdentity,
 } = require('snapthread-sdk');
 
@@ -131,20 +158,16 @@ async function main() {
     await client.connect();
 
     const identity = await resolveIdentity(client);
-    console.log('Signed-in account ID:', identity.selfId);
+    console.log('Account ID:', identity.selfId);
 
     const reader = new StoreReader(client);
-    const result = await reader.readMessages('your-conversation-id');
+    const conversation = await reader.readMessages('your-conversation-id');
 
-    if (!result.listFound) {
-      throw new Error(result.error || 'Conversation data was not found');
+    if (!conversation.listFound) {
+      throw new Error(conversation.error || 'Conversation data not found');
     }
 
-    console.log(result.items);
-
-    // Sending is a separate, intentional action.
-    // const sender = new Sender(client);
-    // await sender.sendText('your-conversation-id', 'Hello!');
+    console.log(conversation.items);
   } finally {
     client.close();
   }
@@ -156,28 +179,28 @@ main().catch((error) => {
 });
 ```
 
----
+## ⌗ API at a glance
 
-## API reference
+<details>
+<summary><b>CDPClient</b></summary>
 
-### `CDPClient`
-
-Creates and manages the connection to a local Chrome page.
+Creates and manages a connection to a local Chrome page.
 
 | Member | Description |
-| --- | --- |
-| `new CDPClient(options)` | Creates a client. Accepts `cdpUrl` and optional `tabUrlPredicate`. |
-| `connect({ timeoutMs })` | Finds a matching page target and opens its CDP WebSocket. |
-| `evaluate(expression, options)` | Evaluates JavaScript in the page and returns its by-value result. |
-| `waitFor(conditionExpr, options)` | Polls a page-side condition until it becomes true or times out. |
-| `close()` | Closes the connection and rejects pending commands. |
-| `connected` | Indicates whether the WebSocket connection is open. |
+|:--|:--|
+| `new CDPClient(options)` | Accepts `cdpUrl` and optional `tabUrlPredicate` |
+| `connect({ timeoutMs })` | Finds a matching page target and opens its CDP WebSocket |
+| `evaluate(expression, options)` | Evaluates page JavaScript and returns its by-value result |
+| `waitFor(conditionExpr, options)` | Polls a page condition until true or timeout |
+| `close()` | Closes the connection and rejects pending commands |
+| `connected` | Reports whether the WebSocket is open |
 
-By default, the client looks for a page URL containing `web.snapchat.com`. A custom `tabUrlPredicate` can be supplied when a different page target is intentionally required.
+By default, it looks for a page URL containing `web.snapchat.com`.
 
-### `StoreReader`
+</details>
 
-Reads messages from conversation data already available in the page's in-memory store.
+<details>
+<summary><b>StoreReader</b></summary>
 
 ```js
 const reader = new StoreReader(client);
@@ -188,25 +211,19 @@ if (result.listFound) {
 }
 ```
 
-A message item may contain:
+A message item may contain `id`, `senderId`, `senderName`, `time`, `text`, `kind`, `quotedId`, and `quotedSenderId`. Fields vary with the active page build and loaded state.
 
-- `id`
-- `senderId`
-- `senderName`
-- `time`
-- `text`
-- `kind`
-- `quotedId`
-- `quotedSenderId`
+</details>
 
-Some fields may be missing or empty depending on the current Snapchat Web build and what data has loaded.
+<details>
+<summary><b>Sender</b></summary>
 
-### `Sender`
-
-Sends a text message through the page's own messaging flow.
+Sending is a deliberate action and depends on Snapchat's current internal implementation.
 
 ```js
+const { Sender } = require('snapthread-sdk');
 const sender = new Sender(client);
+
 const result = await sender.sendText(
   'your-conversation-id',
   'Hello from SnapThread'
@@ -215,21 +232,12 @@ const result = await sender.sendText(
 console.log(result);
 ```
 
-The optional third argument is a quoted message ID:
+A quoted reply can include a third argument containing the quoted message ID. A returned result does not guarantee delivery. Verify it in the browser.
 
-```js
-await sender.sendText(
-  'your-conversation-id',
-  'Replying to this message',
-  'quoted-message-id'
-);
-```
+</details>
 
-Sending depends on Snapchat's current internal implementation. A returned result is not a guarantee of delivery; verify the conversation in the browser.
-
-### `resolveIdentity`
-
-Attempts to retrieve the signed-in account ID and friend records:
+<details>
+<summary><b>resolveIdentity</b></summary>
 
 ```js
 const identity = await resolveIdentity(client, {
@@ -240,57 +248,49 @@ console.log(identity.selfId);
 console.log(identity.friends);
 ```
 
-The optional configuration can include `selfId`, `xmeetId`, and `xmeetUsername`. Friend records depend on the store format available in the current page session.
+Optional configuration can include `selfId`, `xmeetId`, and `xmeetUsername`. Available friend records depend on the page's current store format.
 
----
+</details>
 
-## Development
+## ⚒ Development
 
-Run the local test suite:
+Run the local regression tests:
 
 ```bash
 npm test
 ```
 
-The tests cover helper behavior and generated page scripts. They are not a substitute for testing against a real, signed-in Chrome session.
+Tests cover helper behavior and generated page scripts. They do **not** replace testing with a real, signed-in Chrome session.
 
-### Project structure
+### Repository layout
 
 ```text
 SnapThread-sdk/
 ├── src/
-│   ├── cdp.js          # Chrome DevTools Protocol client
-│   ├── store.js        # Conversation state reader
-│   ├── sender.js       # Page-side message sender
-│   ├── identity.js     # Account and friend lookup
-│   └── index.js        # Public exports
+│   ├── cdp.js
+│   ├── store.js
+│   ├── sender.js
+│   ├── identity.js
+│   └── index.js
 ├── examples/
-│   └── basic-usage.js  # Read-only by default example
+│   └── basic-usage.js
 ├── test/
-│   └── core.test.js    # Core regression tests
+│   └── core.test.js
+├── assets/
+│   └── snapthread-banner.svg
 ├── package.json
 └── README.md
 ```
 
----
+## ⚠ Limitations & security
 
-## Limitations
-
-SnapThread depends on undocumented implementation details of Snapchat Web. Expect breakage.
-
-- A signed-in Chrome session must already be running.
-- The conversation must be loaded in the page before its data can be read.
-- Internal webpack module IDs and store structures can change without notice.
-- Session expiry, browser changes, and server-side changes can interrupt operations.
-- The project is not a standalone API and does not provide guaranteed message delivery.
+- Snapchat Web internals, webpack module IDs, and store structures are undocumented and may change without notice.
+- A signed-in Chrome session must already be running, and the conversation data must have loaded.
+- Session expiry, browser updates, and server-side changes can interrupt operations.
+- This is not a standalone API and does not guarantee message delivery.
 - Compatibility has not been verified against every Snapchat Web release.
-
-## Security notes
-
-- Use a separate Chrome profile for development.
-- Keep Chrome's remote debugging port bound to your local machine.
-- Never publish browser profile data, session cookies, tokens, or private conversation exports.
-- Do not use this project to access accounts or conversations without permission.
+- Keep the debugging port bound to localhost.
+- Never publish browser profiles, session cookies, tokens, or private conversation exports.
 
 ## License
 
@@ -300,7 +300,8 @@ Released under the [MIT License](LICENSE).
 
 <div align="center">
 
-**SnapThread SDK** · An experimental project by [XMEET](https://github.com/XmeetEXE)
+**SNAPTHREAD SDK**  
+An experimental project by **[XMEET](https://github.com/XmeetEXE)**
 
 <sub>Built for learning, experimentation, and responsible browser automation.</sub>
 
