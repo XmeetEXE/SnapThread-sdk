@@ -1,0 +1,31 @@
+{
+  "name": "snapthread-sdk",
+  "version": "1.0.0",
+  "description": "Standalone Snapchat Web automation API over Chrome DevTools Protocol (CDP). Read messages from Snapchat's own Redux store, send plain and quote/slide replies. No DOM scraping, no AI, no external dependencies.",
+  "main": "src/index.js",
+  "bin": {
+    "snapchat-api": "bin/snapchat-api.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "example": "node examples/basic-usage.js"
+  },
+  "keywords": [
+    "snapchat",
+    "web",
+    "api",
+    "cdp",
+    "automation",
+    "reverse-engineering",
+    "group-chat"
+  ],
+  "author": "X M E E T",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/XmeetEXE/SnapThread-sdk"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
